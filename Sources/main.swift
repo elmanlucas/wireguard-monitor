@@ -134,11 +134,22 @@ func formatSpeed(_ bytesPerSec: Double) -> String {
 
 // MARK: - App Delegate
 
+enum DisplayMode: String {
+    case total
+    case speed
+}
+
 class AppDelegate: NSObject, NSApplicationDelegate {
     var statusItem: NSStatusItem!
     var timer: Timer?
     var prevStats: InterfaceStats?
     var prevTime: Date?
+    var lastSpeedIn: Double = 0
+    var lastSpeedOut: Double = 0
+    var displayMode: DisplayMode = {
+        let raw = UserDefaults.standard.string(forKey: "displayMode") ?? DisplayMode.total.rawValue
+        return DisplayMode(rawValue: raw) ?? .total
+    }()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -146,7 +157,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.button?.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
 
         updateStatus()
-        timer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+        restartTimer()
+    }
+
+    func restartTimer() {
+        timer?.invalidate()
+        let interval: TimeInterval = displayMode == .speed ? 2 : 10
+        timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             self?.updateStatus()
         }
     }
@@ -190,12 +207,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
         prevStats = InterfaceStats(name: "all", bytesIn: totalIn, bytesOut: totalOut)
         prevTime = now
+        lastSpeedIn = speedIn
+        lastSpeedOut = speedOut
 
         // Update menu bar title
         if connectedTunnels.isEmpty {
             statusItem.button?.title = "VPN Off"
         } else {
-            statusItem.button?.title = "↓\(formatBytes(totalIn)) ↑\(formatBytes(totalOut))"
+            switch displayMode {
+            case .total:
+                statusItem.button?.title = "↓\(formatBytes(totalIn)) ↑\(formatBytes(totalOut))"
+            case .speed:
+                statusItem.button?.title = "↓\(formatSpeed(speedIn)) ↑\(formatSpeed(speedOut))"
+            }
         }
 
         // Build menu
@@ -233,12 +257,25 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(NSMenuItem.separator())
 
+        // Display mode toggle
+        let toggleTitle = displayMode == .total ? "Show Speed in Menu Bar" : "Show Total in Menu Bar"
+        let toggleItem = NSMenuItem(title: toggleTitle, action: #selector(toggleDisplayMode), keyEquivalent: "")
+        toggleItem.target = self
+        menu.addItem(toggleItem)
+
         // Quit
         let quitItem = NSMenuItem(title: "Quit", action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
 
         statusItem.menu = menu
+    }
+
+    @objc func toggleDisplayMode() {
+        displayMode = displayMode == .total ? .speed : .total
+        UserDefaults.standard.set(displayMode.rawValue, forKey: "displayMode")
+        restartTimer()
+        updateStatus()
     }
 
     @objc func quitApp() {
